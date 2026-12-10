@@ -100,17 +100,20 @@ To run the E2E suite against S3 storage locally: `docker compose --profile s3 up
 
 ## Deployment
 
-### Option A — Vercel + Supabase (managed)
+### Option A — Vercel + Neon + Vercel Blob (recommended)
 
-1. **Database**: create a Supabase project. Use the *session pooler* or direct connection string as `DATABASE_URL`. Run migrations from your machine or CI: `npx prisma migrate deploy`. Optionally apply `supabase/rls.sql` (blocks Data-API access to app tables).
-2. **Storage**: create a **private** bucket (e.g. `folio-books`). Under *Project Settings → Storage → S3*, create access keys. Set:
-   `STORAGE_DRIVER=s3`, `S3_BUCKET=folio-books`, `S3_ENDPOINT=https://<project-ref>.supabase.co/storage/v1/s3`, `S3_REGION=<project region>`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE=true`.
-   Uploads go **directly from the browser to the bucket** via presigned URLs (`UPLOAD_MODE=auto` → presigned) because Vercel functions cap request bodies at 4.5 MB.
-3. **Vercel**: import the repo, framework Next.js. Add env vars: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL=https://<your-domain>`, `NEXT_PUBLIC_APP_URL`, `FILE_SIGNING_SECRET`, storage vars, SMTP vars, optional Google vars.
-4. **Google sign-in** (optional): Google Cloud Console → OAuth client (Web) → redirect URI `https://<your-domain>/api/auth/callback/google`.
-5. **Email**: any SMTP provider (Resend, Postmark, SES…) via `SMTP_*`.
+1. **Import the GitHub repo** in Vercel (framework: Next.js; build command `npm run build` — leave defaults).
+2. **Database — Neon**: in the Vercel project → *Storage* → *Create / Connect* → **Neon** (or `vercel install neon`). This injects `DATABASE_URL` (pooled, used by the app) and `DATABASE_URL_UNPOOLED` (direct, used for migrations). Migrations run automatically during each Vercel build (`scripts/vercel-migrate.mjs`).
+3. **File storage — Vercel Blob**: *Storage* → *Create* → **Blob**, access **Private**, connect it to the project (or `vercel blob create-store folio-books --access private`). Folio detects the store (`BLOB_STORE_ID`) and switches to the Blob driver automatically: browsers upload straight into the private store with path-scoped tokens (no 4.5 MB function limit), and PDFs are streamed back through the app with HTTP Range support.
+4. **Environment variables** (Project → Settings → Environment Variables):
+   * `BETTER_AUTH_SECRET` and `FILE_SIGNING_SECRET` — generate each with `openssl rand -base64 32`.
+   * `BETTER_AUTH_URL` — your production URL (e.g. `https://folio.vercel.app`). Optional: if unset, the deployment URL is used.
+   * Optional: `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (redirect URI `https://<domain>/api/auth/callback/google`), `SMTP_*` + `MAIL_FROM` for password-reset email.
+5. **Redeploy** after adding storage and variables (Deployments → ⋯ → Redeploy).
 
-Notes: processing runs in `after()` within the upload-completion function (default max duration 300 s on Vercel — ample for typical books; for very large scanned books raise `maxDuration` or move processing to a queue). The in-memory API rate limiter is per instance; use Vercel Firewall or a Redis store for strict global limits.
+The build succeeds even before the database and secrets exist (secrets are only required at runtime). Processing runs in `after()` after upload completion; the in-memory API rate limiter is per instance (add Vercel Firewall rules for strict global limits).
+
+**Alternative storage**: Supabase Storage / S3 / R2 via `STORAGE_DRIVER=s3` (see Option B).
 
 ### Option B — Amazon S3 instead of Supabase Storage
 Same as above with `S3_ENDPOINT` unset, `S3_REGION` set, `S3_FORCE_PATH_STYLE=false`. Bucket must block public access and have CORS allowing `PUT, GET, HEAD` from your app origin and exposing `ETag, Content-Range, Accept-Ranges, Content-Length`.

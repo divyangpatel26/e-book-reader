@@ -76,7 +76,7 @@ async function sha256(file: File) {
   return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-let config: Promise<{ mode: "stream" | "presigned"; maxBytes: number }> | null = null;
+let config: Promise<{ mode: "stream" | "presigned" | "blob"; maxBytes: number }> | null = null;
 function uploadConfig() {
   config ??= fetch("/api/uploads")
     .then((r) => r.json())
@@ -146,7 +146,7 @@ async function start(id: string, onUploaded?: () => void) {
 
 /** Direct-to-storage upload (S3/Supabase): reserve → PUT to presigned URL → complete. */
 async function startDirect(id: string, file: File, hash: string | undefined, onUploaded?: () => void) {
-  let reservation: { bookId: string; url: string; headers: Record<string, string> };
+  let reservation: { bookId: string; mode: "presigned" | "blob"; pathname?: string; url?: string; headers?: Record<string, string> };
   try {
     const res = await fetch("/api/uploads", {
       method: "POST",
@@ -161,10 +161,11 @@ async function startDirect(id: string, file: File, hash: string | undefined, onU
     return set(id, { state: "failed", error: "Network error — check your connection and retry." });
   }
   const discard = () => void fetch(`/api/books/${reservation.bookId}`, { method: "DELETE" }).catch(() => undefined);
+  if (reservation.mode === "blob") return uploadToBlob(id, file, reservation.bookId, reservation.pathname!, discard, onUploaded);
   const xhr = new XMLHttpRequest();
   set(id, { state: "uploading", xhr, progress: 0 });
-  xhr.open("PUT", reservation.url);
-  for (const [k, v] of Object.entries(reservation.headers)) xhr.setRequestHeader(k, v);
+  xhr.open("PUT", reservation.url!);
+  for (const [k, v] of Object.entries(reservation.headers ?? {})) xhr.setRequestHeader(k, v);
   xhr.upload.onprogress = (e) => e.lengthComputable && set(id, { progress: e.loaded / e.total });
   xhr.onload = async () => {
     if (xhr.status < 200 || xhr.status >= 300) {
@@ -186,4 +187,32 @@ async function startDirect(id: string, file: File, hash: string | undefined, onU
     set(id, { state: "cancelled", xhr: undefined });
   };
   xhr.send(file);
+}
+
+/** Vercel Blob: upload straight into the private store with a server-issued, path-scoped token. */
+async function uploadToBlob(id: string, file: File, bookId: string, pathname: string, discard: () => void, onUploaded?: () => void) {
+  const controller = new AbortController();
+  const fakeXhr = { abort: () => controller.abort() } as unknown as XMLHttpRequest;
+  set(id, { state: "uploading", progress: 0, xhr: fakeXhr });
+  try {
+    const { uploadPresigned } = await import("@vercel/blob/client");
+    await uploadPresigned(pathname, file, {
+      access: "private",
+      handleUploadUrl: "/api/uploads/blob",
+      clientPayload: bookId,
+      contentType: "application/pdf",
+      multipart: file.size > 50 * 1024 * 1024,
+      abortSignal: controller.signal,
+      onUploadProgress: (e) => set(id, { progress: e.percentage / 100 }),
+    });
+  } catch (e) {
+    discard();
+    if (controller.signal.aborted) return set(id, { state: "cancelled", xhr: undefined });
+    return set(id, { state: "failed", error: e instanceof Error ? e.message : "Upload failed", xhr: undefined });
+  }
+  const res = await fetch(`/api/books/${bookId}/complete`, { method: "POST" }).catch(() => null);
+  const body = res ? await res.json().catch(() => ({})) : {};
+  if (!res?.ok) return set(id, { state: "failed", error: body.error?.message ?? "Could not finish the upload.", xhr: undefined });
+  set(id, { state: "processing", progress: 1, bookId, xhr: undefined });
+  onUploaded?.();
 }

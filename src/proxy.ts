@@ -9,6 +9,9 @@ const AUTH_PAGES = ["/login", "/register"];
 
 /** Origins the browser may fetch from directly: signed PDF URLs and direct uploads when using S3/Supabase. */
 function storageOrigins() {
+  const blob = process.env.STORAGE_DRIVER === "blob" || (!process.env.STORAGE_DRIVER && (process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN));
+  // Vercel Blob direct uploads go to the Blob control API (+ object host for multipart).
+  if (blob) return " https://vercel.com https://*.blob.vercel-storage.com";
   if (process.env.STORAGE_DRIVER !== "s3") return "";
   if (process.env.S3_PUBLIC_ORIGIN) return ` ${process.env.S3_PUBLIC_ORIGIN}`;
   if (process.env.S3_ENDPOINT) {

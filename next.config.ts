@@ -14,6 +14,17 @@ const nextConfig: NextConfig = {
   output: "standalone",
   // pdf.js + the native canvas binding run server-side during PDF processing.
   serverExternalPackages: ["pdfjs-dist", "@napi-rs/canvas"],
+  // Files read at runtime by path (not import) must be bundled into the Vercel functions.
+  outputFileTracingIncludes: {
+    "/api/**/*": [
+      "./node_modules/pdfjs-dist/legacy/build/**/*",
+      "./node_modules/pdfjs-dist/standard_fonts/**/*",
+      "./node_modules/pdfjs-dist/cmaps/**/*",
+      "./node_modules/pdfjs-dist/wasm/**/*",
+      "./node_modules/pdfjs-dist/iccs/**/*",
+      "./node_modules/@napi-rs/canvas*/**/*",
+    ],
+  },
   turbopack: {
     rules: {
       "*.css": {

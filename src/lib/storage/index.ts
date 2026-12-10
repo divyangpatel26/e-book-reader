@@ -14,6 +14,7 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { del as blobDel, get as blobGet, head as blobHead, list as blobList, put as blobPut } from "@vercel/blob";
 import { env } from "../env";
 import { createFileToken } from "../signed-url";
 
@@ -208,6 +209,93 @@ class S3Storage implements StorageDriver {
   }
 }
 
+// ── Vercel Blob driver (private store; OIDC credentials injected by Vercel) ──
+
+class VercelBlobStorage implements StorageDriver {
+  private opts = { access: "private" as const };
+
+  async putFile(key: string, filePath: string, contentType: string) {
+    const { createReadStream } = await import("node:fs");
+    const { size } = await stat(filePath);
+    await blobPut(key, Readable.toWeb(createReadStream(filePath)) as ReadableStream, {
+      ...this.opts,
+      contentType,
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      multipart: size > 50 * 1024 * 1024,
+    });
+  }
+
+  async putBuffer(key: string, data: Buffer, contentType: string) {
+    await blobPut(key, data, { ...this.opts, contentType, addRandomSuffix: false, allowOverwrite: true });
+  }
+
+  async get(key: string, range?: ByteRange): Promise<StoredObject | null> {
+    const res = await blobGet(key, { ...this.opts, headers: range ? { Range: `bytes=${range.start}-${range.end}` } : undefined }).catch(() => null);
+    if (!res || !res.stream) return null;
+    const total = (range ? await this.size(key) : res.blob.size) ?? 0;
+    let body: ReadableStream<Uint8Array> = res.stream;
+    // If the origin ignored the Range header (no Content-Range), slice the stream ourselves.
+    if (range && !res.headers.get("content-range")) body = sliceStream(body, range.start, range.end);
+    return {
+      body,
+      size: total,
+      contentLength: range ? range.end - range.start + 1 : total,
+      contentType: res.blob.contentType ?? contentTypeFor(key),
+    };
+  }
+
+  async size(key: string) {
+    try {
+      return (await blobHead(key)).size;
+    } catch {
+      return null;
+    }
+  }
+
+  async delete(key: string) {
+    await blobDel(key).catch(() => undefined);
+  }
+
+  async deletePrefix(prefix: string) {
+    let cursor: string | undefined;
+    do {
+      const page = await blobList({ prefix, cursor, limit: 1000 });
+      if (page.blobs.length) await blobDel(page.blobs.map((b) => b.url));
+      cursor = page.hasMore ? page.cursor : undefined;
+    } while (cursor);
+  }
+
+  /** Served through /api/files (same-origin, Range-capable), so no CDN CORS setup is needed. */
+  async signedUrl(key: string, opts: { expiresInSeconds: number; contentType: string; fileName?: string }) {
+    const token = createFileToken({ key, contentType: opts.contentType, fileName: opts.fileName }, opts.expiresInSeconds);
+    return `/api/files/${token}`;
+  }
+}
+
+function sliceStream(src: ReadableStream<Uint8Array>, start: number, end: number): ReadableStream<Uint8Array> {
+  let pos = 0;
+  const reader = src.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done || pos > end) {
+          controller.close();
+          await reader.cancel().catch(() => undefined);
+          return;
+        }
+        const chunkStart = pos;
+        pos += value.length;
+        if (pos <= start) continue;
+        controller.enqueue(value.subarray(Math.max(0, start - chunkStart), Math.min(value.length, end - chunkStart + 1)));
+        return;
+      }
+    },
+    cancel: () => reader.cancel(),
+  });
+}
+
 function contentTypeFor(key: string) {
   if (key.endsWith(".pdf")) return "application/pdf";
   if (key.endsWith(".jpg")) return "image/jpeg";
@@ -219,7 +307,9 @@ let driver: StorageDriver | null = null;
 
 export function storage(): StorageDriver {
   if (driver) return driver;
-  if (env.STORAGE_DRIVER === "s3") {
+  if (env.STORAGE_DRIVER === "blob") {
+    driver = new VercelBlobStorage();
+  } else if (env.STORAGE_DRIVER === "s3") {
     if (!env.S3_BUCKET) throw new Error("S3_BUCKET is required when STORAGE_DRIVER=s3");
     driver = new S3Storage(env.S3_BUCKET);
   } else {

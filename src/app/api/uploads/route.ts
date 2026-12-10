@@ -25,7 +25,7 @@ const schema = z.object({
  */
 export const POST = route(
   async (req, { user }) => {
-    if (uploadMode !== "presigned" || !storage().presignUpload) {
+    if (uploadMode === "stream" || (uploadMode === "presigned" && !storage().presignUpload)) {
       throw new ApiError(400, "unsupported", "Direct uploads are not enabled; use POST /api/books/upload.");
     }
     const body = await parseJson(req, schema);
@@ -51,8 +51,12 @@ export const POST = route(
         processingStep: "Awaiting upload",
       },
     });
+    if (uploadMode === "blob") {
+      // The browser uploads with @vercel/blob's uploadPresigned(), authorized by /api/uploads/blob.
+      return ok({ bookId, pathname: storageKey, mode: "blob" }, { status: 201 });
+    }
     const url = await storage().presignUpload!(storageKey, { contentType: "application/pdf", contentLength: body.size, expiresInSeconds: 30 * 60 });
-    return ok({ bookId, url, headers: { "Content-Type": "application/pdf" } }, { status: 201 });
+    return ok({ bookId, url, headers: { "Content-Type": "application/pdf" }, mode: "presigned" }, { status: 201 });
   },
   { rateLimit: 30 },
 );

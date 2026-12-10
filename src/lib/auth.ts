@@ -3,7 +3,7 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
 import { db } from "./db";
-import { env, googleEnabled } from "./env";
+import { appOrigins, env, googleEnabled } from "./env";
 import { sendMail } from "./mail";
 import { deleteUserFiles } from "./storage/cleanup";
 
@@ -11,7 +11,7 @@ export const auth = betterAuth({
   baseURL: env.BETTER_AUTH_URL,
   secret: env.BETTER_AUTH_SECRET,
   database: prismaAdapter(db, { provider: "postgresql" }),
-  trustedOrigins: [env.BETTER_AUTH_URL],
+  trustedOrigins: [...new Set(appOrigins)],
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,

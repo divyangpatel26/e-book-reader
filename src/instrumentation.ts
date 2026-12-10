@@ -4,7 +4,8 @@
  * is simply processed again.
  */
 export async function register() {
-  if (process.env.NEXT_RUNTIME !== "nodejs" || process.env.SKIP_RECOVERY === "1") return;
+  // Serverless instances come and go; retries there happen via the "Retry processing" action instead.
+  if (process.env.NEXT_RUNTIME !== "nodejs" || process.env.SKIP_RECOVERY === "1" || process.env.VERCEL) return;
   setTimeout(async () => {
     try {
       const { db } = await import("./lib/db");
