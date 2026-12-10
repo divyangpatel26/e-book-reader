@@ -1,0 +1,348 @@
+// Folio — digital book reader schema.
+// Column/table names are snake_case in Postgres; Prisma fields are camelCase.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────── Auth (Better Auth core tables) ─────────────────────────
+
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false) @map("email_verified")
+  image         String?  @map("avatar_url")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  sessions        Session[]
+  accounts        Account[]
+  books           Book[]
+  progress        ReadingProgress[]
+  bookmarks       Bookmark[]
+  highlights      Highlight[]
+  notes           Note[]
+  collections     Collection[]
+  readingSessions ReadingSession[]
+  preferences     ReadingPreferences?
+  goals           ReadingGoal[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime @map("expires_at")
+  token     String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("auth_sessions")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  userId                String    @map("user_id")
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at")
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at")
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@index([userId])
+  @@map("auth_accounts")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@index([identifier])
+  @@map("auth_verifications")
+}
+
+// ───────────────────────── Library ─────────────────────────
+
+enum ProcessingStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum ReadingStatus {
+  NOT_STARTED
+  READING
+  COMPLETED
+}
+
+model Book {
+  id               String           @id @default(uuid()) @db.Uuid
+  userId           String           @map("user_id")
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title            String
+  author           String?
+  description      String?
+  fileName         String           @map("file_name")
+  storageKey       String           @map("storage_key")
+  coverImageKey    String?          @map("cover_image_key")
+  fileSize         Int              @map("file_size")
+  fileHash         String           @map("file_hash")
+  totalPages       Int              @default(0) @map("total_pages")
+  language         String?
+  category         String?
+  tags             String[]         @default([])
+  processingStatus ProcessingStatus @default(PENDING) @map("processing_status")
+  processingError  String?          @map("processing_error")
+  processingStep   String?          @map("processing_step")
+  hasTextLayer     Boolean          @default(false) @map("has_text_layer")
+  // [[width, height], ...] in PDF points per page (index 0 = page 1). Lets the
+  // reader lay out a 1,000-page virtual scroll before any page is rendered.
+  pageSizes        Json?            @map("page_sizes")
+  // Embedded outline: [{ title, page, children: [...] }]
+  toc              Json?
+  readingStatus    ReadingStatus    @default(NOT_STARTED) @map("reading_status")
+  isFavorite       Boolean          @default(false) @map("is_favorite")
+  isArchived       Boolean          @default(false) @map("is_archived")
+  lastOpenedAt     DateTime?        @map("last_opened_at")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  pages           BookPage[]
+  progress        ReadingProgress[]
+  bookmarks       Bookmark[]
+  highlights      Highlight[]
+  notes           Note[]
+  collections     CollectionBook[]
+  readingSessions ReadingSession[]
+
+  @@unique([userId, fileHash])
+  @@index([userId, createdAt])
+  @@index([userId, lastOpenedAt])
+  @@index([userId, isFavorite])
+  @@index([userId, readingStatus])
+  @@map("books")
+}
+
+// Extracted text per page — powers in-book search and reflowable mode.
+model BookPage {
+  id         String @id @default(uuid()) @db.Uuid
+  bookId     String @map("book_id") @db.Uuid
+  book       Book   @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  pageNumber Int    @map("page_number")
+  text       String
+
+  @@unique([bookId, pageNumber])
+  @@map("book_pages")
+}
+
+// ───────────────────────── Reading progress (one authoritative row per user+book) ─────────────────────────
+
+model ReadingProgress {
+  id                       String    @id @default(uuid()) @db.Uuid
+  userId                   String    @map("user_id")
+  user                     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bookId                   String    @map("book_id") @db.Uuid
+  book                     Book      @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  currentPage              Int       @default(1) @map("current_page")
+  // 0..1 offset of the viewport top within the current page (zoom/screen independent)
+  normalizedScrollPosition Float     @default(0) @map("normalized_scroll_position")
+  progressPercentage       Float     @default(0) @map("progress_percentage")
+  zoomLevel                Float     @default(1) @map("zoom_level")
+  readingMode              String    @default("continuous") @map("reading_mode")
+  textAnchor               String?   @map("text_anchor")
+  // Monotonic server version for optimistic concurrency control.
+  version                  Int       @default(0)
+  // Client-side time at which the position was actually reached.
+  lastReadAt               DateTime  @default(now()) @map("last_read_at")
+  deviceId                 String?   @map("device_id")
+  completedAt              DateTime? @map("completed_at")
+  updatedAt                DateTime  @updatedAt @map("updated_at")
+
+  @@unique([userId, bookId])
+  @@index([userId, lastReadAt])
+  @@map("reading_progress")
+}
+
+// ───────────────────────── Annotations ─────────────────────────
+
+model Bookmark {
+  id                 String   @id @default(uuid()) @db.Uuid
+  userId             String   @map("user_id")
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bookId             String   @map("book_id") @db.Uuid
+  book               Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  pageNumber         Int      @map("page_number")
+  normalizedPosition Float    @default(0) @map("normalized_position")
+  title              String
+  description        String?
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@index([userId, bookId, pageNumber])
+  @@map("bookmarks")
+}
+
+enum HighlightColor {
+  YELLOW
+  GREEN
+  BLUE
+  PINK
+  ORANGE
+  PURPLE
+}
+
+model Highlight {
+  id              String         @id @default(uuid()) @db.Uuid
+  userId          String         @map("user_id")
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bookId          String         @map("book_id") @db.Uuid
+  book            Book           @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  pageNumber      Int            @map("page_number")
+  highlightedText String         @default("") @map("highlighted_text")
+  highlightColor  HighlightColor @default(YELLOW) @map("highlight_color")
+  // { kind: "text" | "area", rects: [{ x, y, w, h }] } — all values normalized 0..1
+  // relative to the unrotated page, so they are independent of zoom and screen size.
+  positionData    Json           @map("position_data")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  notes Note[]
+
+  @@index([userId, bookId, pageNumber])
+  @@map("highlights")
+}
+
+model Note {
+  id          String     @id @default(uuid()) @db.Uuid
+  userId      String     @map("user_id")
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bookId      String     @map("book_id") @db.Uuid
+  book        Book       @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  highlightId String?    @map("highlight_id") @db.Uuid
+  highlight   Highlight? @relation(fields: [highlightId], references: [id], onDelete: Cascade)
+  pageNumber  Int        @map("page_number")
+  content     String
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+
+  @@index([userId, bookId])
+  @@index([highlightId])
+  @@map("notes")
+}
+
+// ───────────────────────── Organization ─────────────────────────
+
+model Collection {
+  id          String           @id @default(uuid()) @db.Uuid
+  userId      String           @map("user_id")
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  color       String           @default("slate")
+  icon        String           @default("folder")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+  books       CollectionBook[]
+
+  @@unique([userId, name])
+  @@map("collections")
+}
+
+model CollectionBook {
+  collectionId String     @map("collection_id") @db.Uuid
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  bookId       String     @map("book_id") @db.Uuid
+  book         Book       @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  addedAt      DateTime   @default(now()) @map("added_at")
+
+  @@id([collectionId, bookId])
+  @@index([bookId])
+  @@map("collection_books")
+}
+
+// ───────────────────────── Activity & settings ─────────────────────────
+
+model ReadingSession {
+  id                    String   @id @default(uuid()) @db.Uuid
+  userId                String   @map("user_id")
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bookId                String   @map("book_id") @db.Uuid
+  book                  Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  sessionStart          DateTime @default(now()) @map("session_start")
+  sessionEnd            DateTime @default(now()) @map("session_end")
+  activeDurationSeconds Int      @default(0) @map("active_duration_seconds")
+  // Pages the reader actually dwelled on (not every page skipped over).
+  pagesVisited          Int[]    @default([]) @map("pages_visited")
+  deviceType            String   @default("desktop") @map("device_type")
+
+  @@index([userId, sessionStart])
+  @@index([bookId])
+  @@map("reading_sessions")
+}
+
+model ReadingPreferences {
+  id                 String   @id @default(uuid()) @db.Uuid
+  userId             String   @unique @map("user_id")
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  theme              String   @default("system")
+  defaultReadingMode String   @default("continuous") @map("default_reading_mode")
+  fontSize           Int      @default(18) @map("font_size")
+  defaultZoomLevel   Float    @default(1) @map("default_zoom_level")
+  pageSpacing        Int      @default(16) @map("page_spacing")
+  // Remaining reader settings (brightness, width, transitions, reflow typography, idle timeout…)
+  settings           Json     @default("{}")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@map("reading_preferences")
+}
+
+enum GoalType {
+  DAILY_MINUTES
+  DAILY_PAGES
+  MONTHLY_BOOKS
+  YEARLY_BOOKS
+}
+
+enum GoalStatus {
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+
+model ReadingGoal {
+  id          String     @id @default(uuid()) @db.Uuid
+  userId      String     @map("user_id")
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goalType    GoalType   @map("goal_type")
+  targetValue Int        @map("target_value")
+  startDate   DateTime   @default(now()) @map("start_date")
+  endDate     DateTime?  @map("end_date")
+  status      GoalStatus @default(ACTIVE)
+  createdAt   DateTime   @default(now()) @map("created_at")
+
+  @@index([userId, status])
+  @@map("reading_goals")
+}

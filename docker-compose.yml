@@ -1,0 +1,74 @@
+# Local development services.
+#   docker compose up -d db mail        -> Postgres + Mailpit (SMTP catcher)
+#   docker compose --profile app up     -> also builds and runs the app container
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: folio
+      POSTGRES_PASSWORD: folio
+      POSTGRES_DB: folio
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U folio -d folio"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Catches password-reset emails locally. Web UI: http://localhost:8025
+  mail:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  # S3-compatible storage (SeaweedFS) for testing STORAGE_DRIVER=s3 locally on :8333
+  s3:
+    profiles: ["s3"]
+    image: chrislusf/seaweedfs:latest
+    command: server -s3 -s3.port=8333 -dir=/data
+    ports:
+      - "8333:8333"
+    volumes:
+      - s3data:/data
+
+  # One-off: apply database migrations (docker compose --profile app run --rm migrate)
+  migrate:
+    profiles: ["app"]
+    build:
+      context: .
+      target: build
+    environment:
+      DATABASE_URL: postgresql://folio:folio@db:5432/folio
+    command: ["npx", "prisma", "migrate", "deploy"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    profiles: ["app"]
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://folio:folio@db:5432/folio
+      SMTP_HOST: mail
+      STORAGE_LOCAL_DIR: /data/storage
+    ports:
+      - "3000:3000"
+    volumes:
+      - storage:/data/storage
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
+  storage:
+  s3data:

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Offline · Folio</title>
+    <style>
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: ui-serif, Georgia, serif; background: #f8f5f0; color: #2a2420; text-align: center; padding: 24px; }
+      @media (prefers-color-scheme: dark) { body { background: #1c1917; color: #ece7e1; } }
+      h1 { font-weight: 500; font-size: 2rem; margin: 16px 0 8px; }
+      p { font-family: ui-sans-serif, system-ui, sans-serif; opacity: 0.75; max-width: 28rem; line-height: 1.5; }
+      button { margin-top: 16px; font: inherit; font-family: ui-sans-serif, system-ui; padding: 10px 18px; border-radius: 10px; border: 0; background: #7a2e22; color: #fff; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/icons/icon.svg" width="56" height="56" alt="" />
+      <h1>You're offline</h1>
+      <p>This page hasn't been saved for offline use yet. Books you've downloaded — and pages you've opened before — are still available, and your reading progress will sync when you reconnect.</p>
+      <button onclick="location.reload()">Try again</button>
+    </main>
+  </body>
+</html>
