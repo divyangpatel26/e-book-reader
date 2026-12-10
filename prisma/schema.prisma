@@ -83,6 +83,16 @@ model Verification {
   @@map("auth_verifications")
 }
 
+// Better Auth rate-limit counters (rateLimit.storage = "database"): shared across serverless instances.
+model RateLimit {
+  id          String @id @default(uuid())
+  key         String @unique
+  count       Int
+  lastRequest BigInt @map("last_request")
+
+  @@map("auth_rate_limits")
+}
+
 // ───────────────────────── Library ─────────────────────────
 
 enum ProcessingStatus {
