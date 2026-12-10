@@ -20,6 +20,11 @@ model User {
   image         String?  @map("avatar_url")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
+  // Better Auth admin plugin
+  role          String?   @default("user")
+  banned        Boolean?  @default(false)
+  banReason     String?   @map("ban_reason")
+  banExpires    DateTime? @map("ban_expires")
 
   sessions        Session[]
   accounts        Account[]
@@ -33,6 +38,7 @@ model User {
   preferences     ReadingPreferences?
   goals           ReadingGoal[]
 
+  @@index([role])
   @@map("users")
 }
 
@@ -44,6 +50,8 @@ model Session {
   updatedAt DateTime @updatedAt @map("updated_at")
   ipAddress String?  @map("ip_address")
   userAgent String?  @map("user_agent")
+  // Set when an admin is impersonating this user (admin's user id)
+  impersonatedBy String? @map("impersonated_by")
   userId    String   @map("user_id")
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 

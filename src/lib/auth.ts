@@ -2,6 +2,7 @@ import "server-only";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
+import { admin } from "better-auth/plugins/admin";
 import { db } from "./db";
 import { appOrigins, env, googleEnabled } from "./env";
 import { sendMail } from "./mail";
@@ -56,13 +57,19 @@ export const auth = betterAuth({
     // Persistent login: 30 days, refreshed daily while in use.
     expiresIn: 60 * 60 * 24 * 30,
     updateAge: 60 * 60 * 24,
-    cookieCache: { enabled: true, maxAge: 5 * 60 },
+    // No cookie cache: every request checks the session in Postgres (a few ms, since the
+    // app runs next to Neon), so bans and "sign out everywhere" take effect immediately.
   },
   user: {
-    deleteUser: {
-      enabled: true,
-      beforeDelete: async (user) => {
-        await deleteUserFiles(user.id);
+    deleteUser: { enabled: true },
+  },
+  databaseHooks: {
+    user: {
+      delete: {
+        // Runs for self-deletion and admin removal alike: remove the user's stored PDFs/covers.
+        after: async (user) => {
+          await deleteUserFiles(user.id).catch((e) => console.error("[auth] file cleanup failed", user.id, e));
+        },
       },
     },
   },
@@ -87,7 +94,15 @@ export const auth = betterAuth({
       ipAddressHeaders: onVercel ? ["x-vercel-forwarded-for", "x-real-ip"] : ["x-forwarded-for"],
     },
   },
-  plugins: [nextCookies()],
+  plugins: [
+    admin({
+      defaultRole: "user",
+      adminRoles: ["admin"],
+      impersonationSessionDuration: 60 * 60, // 1 hour
+      bannedUserMessage: "This account has been suspended. Contact the site administrator.",
+    }),
+    nextCookies(), // keep last
+  ],
 });
 
 export type AuthSession = typeof auth.$Infer.Session;

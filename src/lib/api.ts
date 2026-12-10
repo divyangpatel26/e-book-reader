@@ -31,12 +31,13 @@ export interface AuthedUser {
   id: string;
   email: string;
   name: string;
+  role: string;
 }
 
 export async function getSessionUser(): Promise<AuthedUser | null> {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return null;
-  return { id: session.user.id, email: session.user.email, name: session.user.name };
+  return { id: session.user.id, email: session.user.email, name: session.user.name, role: session.user.role ?? "user" };
 }
 
 type RouteCtx<P> = { params: Promise<P> };
@@ -45,6 +46,8 @@ interface HandlerOptions {
   /** requests per minute per user for this route (default 240) */
   rateLimit?: number;
   auth?: boolean;
+  /** Only users with the "admin" role (403 otherwise). */
+  admin?: boolean;
 }
 
 /**
@@ -60,6 +63,7 @@ export function route<P = Record<string, never>>(
       if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) assertSameOrigin(req);
       const user = await getSessionUser();
       if (!user) return errorResponse(401, "unauthorized", "Sign in required");
+      if (opts.admin && user.role !== "admin") return errorResponse(403, "forbidden", "Admins only");
       const limit = (opts.rateLimit ?? 240) * (process.env.AUTH_RATE_LIMIT === "off" ? 100 : 1);
       const rl = rateLimit(`${user.id}:${new URL(req.url).pathname}:${req.method}`, limit, 60_000);
       if (!rl.ok) {

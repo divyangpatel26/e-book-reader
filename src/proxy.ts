@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const PROTECTED = [
   "/dashboard", "/library", "/books", "/reader", "/collections", "/favorites",
-  "/bookmarks", "/highlights", "/statistics", "/goals", "/settings",
+  "/bookmarks", "/highlights", "/statistics", "/goals", "/settings", "/admin",
 ];
 const AUTH_PAGES = ["/login", "/register"];
 

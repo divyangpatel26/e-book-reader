@@ -2,7 +2,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
   BarChart3, Bookmark, BookOpen, ChevronsLeft, ChevronsRight, FolderHeart, Heart, Highlighter, Home, Library,
-  LogOut, Menu, Settings, Target, WifiOff,
+  LogOut, Menu, Settings, ShieldCheck, Target, UserRoundX, WifiOff,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -41,9 +41,12 @@ export interface ShellUser {
   name: string;
   email: string;
   image?: string | null;
+  role?: string;
 }
 
-export function AppShell({ user, children }: { user: ShellUser; children: React.ReactNode }) {
+const ADMIN_NAV = { href: "/admin", label: "Admin", icon: ShieldCheck };
+
+export function AppShell({ user, impersonatedBy, children }: { user: ShellUser; impersonatedBy?: string | null; children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -113,7 +116,7 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
         <div className={cn("px-3 pb-3", collapsed && "flex justify-center")}>
           <UploadButton onClick={() => setUploadOpen(true)} compact={collapsed} className={cn(!collapsed && "h-10 w-full")} />
         </div>
-        <Suspense><SidebarNav collapsed={collapsed} /></Suspense>
+        <Suspense><SidebarNav collapsed={collapsed} isAdmin={user.role === "admin"} /></Suspense>
         <div className="mt-auto border-t p-3">
           <UserMenu user={user} collapsed={collapsed} />
           <Button variant="ghost" size="sm" onClick={toggle} className={cn("mt-2 w-full text-muted-foreground", collapsed ? "justify-center px-0" : "justify-start")} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
@@ -139,13 +142,14 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
             <div className="flex h-16 items-center px-5">
               <Logo href="/dashboard" />
             </div>
-            <Suspense><SidebarNav collapsed={false} /></Suspense>
+            <Suspense><SidebarNav collapsed={false} isAdmin={user.role === "admin"} /></Suspense>
             <div className="mt-auto border-t p-3">
               <UserMenu user={user} collapsed={false} />
             </div>
           </SheetContent>
         </Sheet>
 
+        {impersonatedBy && <ImpersonationBanner user={user} />}
         {!online && (
           <div role="status" className="flex items-center justify-center gap-2 bg-amber-500/15 px-4 py-1.5 text-sm text-amber-900 dark:text-amber-200">
             <WifiOff className="size-4" /> You&rsquo;re offline. Downloaded books still open, and changes sync when you reconnect.
@@ -165,12 +169,12 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
   );
 }
 
-function SidebarNav({ collapsed }: { collapsed: boolean }) {
+function SidebarNav({ collapsed, isAdmin }: { collapsed: boolean; isAdmin: boolean }) {
   const pathname = usePathname();
   const search = useSearchParams().toString();
   return (
     <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-1">
-      {NAV.map((item) => {
+      {(isAdmin ? [...NAV, ADMIN_NAV] : NAV).map((item) => {
         const [path, query] = item.href.split("?");
         const active = query ? pathname === path && search.includes(query) : pathname === path || (pathname.startsWith(path + "/") && path !== "/library") || (path === "/library" && pathname === "/library" && !search.includes("status=reading"));
         const link = (
@@ -243,6 +247,31 @@ function UserMenu({ user, collapsed }: { user: ShellUser; collapsed: boolean }) 
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+function ImpersonationBanner({ user }: { user: ShellUser }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div role="status" className="flex flex-wrap items-center justify-center gap-3 bg-primary px-4 py-2 text-sm text-primary-foreground">
+      <UserRoundX className="size-4" />
+      <span>
+        You are viewing Folio as <strong>{user.name}</strong> ({user.email}). Changes you make are made as this user.
+      </span>
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          await authClient.admin.stopImpersonating();
+          await clearLocalData();
+          window.location.href = "/admin/users";
+        }}
+      >
+        Stop impersonating
+      </Button>
+    </div>
   );
 }
 

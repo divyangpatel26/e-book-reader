@@ -6,6 +6,7 @@ export interface CurrentUser {
   name: string;
   email: string;
   image?: string | null;
+  role?: string;
 }
 
 const Ctx = createContext<CurrentUser | null>(null);

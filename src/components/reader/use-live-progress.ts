@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { RealtimeClient, SealedLiveQuery } from "@neon/realtime/client";
 import type { LiveProgressRow } from "@/lib/server/realtime";
 
@@ -28,9 +28,12 @@ export function useLiveProgress(
   onStatus?: (status: string) => void,
 ) {
   const cb = useRef(onRemote);
-  cb.current = onRemote;
   const statusCb = useRef(onStatus);
-  statusCb.current = onStatus;
+  // Keep the latest callbacks without resubscribing when they change.
+  useLayoutEffect(() => {
+    cb.current = onRemote;
+    statusCb.current = onStatus;
+  });
 
   useEffect(() => {
     if (!enabled) return;
