@@ -17,12 +17,16 @@ export class ApiClientError extends Error {
 /** fetch wrapper for our JSON API: unwraps `{ data }` and throws ApiClientError on `{ error }`. */
 export async function api<T>(url: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const { json, headers, ...rest } = init;
+  const bodyText = json !== undefined ? JSON.stringify(json) : undefined;
+  const method = (rest.method ?? "GET").toUpperCase();
   let res: Response;
   try {
     res = await fetch(url, {
+      // Small writes (favorite, rename, notes…) complete even if the user navigates away.
+      keepalive: method !== "GET" && (bodyText?.length ?? 0) < 60_000,
       ...rest,
       headers: { ...(json !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
-      body: json !== undefined ? JSON.stringify(json) : rest.body,
+      body: bodyText ?? rest.body,
       credentials: "same-origin",
     });
   } catch (e) {

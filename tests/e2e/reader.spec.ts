@@ -30,10 +30,12 @@ test.describe("reader & automatic reading progress", () => {
   test("auto-saves and restores the exact position after a refresh", async ({ page }) => {
     await openReader(page, bookId);
     await scrollToPosition(page, 37, 0.62);
-    await waitSaved(page);
-    const saved = await serverProgress(page.request, bookId);
-    expect(saved.currentPage).toBe(37);
-    expect(saved.normalizedScrollPosition).toBeCloseTo(0.62, 1);
+    await expect
+      .poll(async () => {
+        const s = await serverProgress(page.request, bookId);
+        return s ? `${s.currentPage}:${s.normalizedScrollPosition.toFixed(1)}` : "";
+      }, { timeout: 20_000 })
+      .toBe("37:0.6");
     const before = await page.getByTestId("reader-scroll").evaluate((e) => e.scrollTop);
 
     await page.reload();

@@ -9,19 +9,32 @@ const AUTH_PAGES = ["/login", "/register"];
 
 /** Origins the browser may fetch from directly: signed PDF URLs and direct uploads when using S3/Supabase. */
 function storageOrigins() {
-  const blob = process.env.STORAGE_DRIVER === "blob" || (!process.env.STORAGE_DRIVER && (process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN));
+  const blob =
+    process.env.STORAGE_DRIVER === "blob" ||
+    (!process.env.STORAGE_DRIVER && !process.env.AWS_ENDPOINT_URL_S3 && (process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN));
   // Vercel Blob direct uploads go to the Blob control API (+ object host for multipart).
   if (blob) return " https://vercel.com https://*.blob.vercel-storage.com";
-  if (process.env.STORAGE_DRIVER !== "s3") return "";
+  const endpoint = process.env.S3_ENDPOINT || process.env.AWS_ENDPOINT_URL_S3;
+  if (process.env.STORAGE_DRIVER && process.env.STORAGE_DRIVER !== "s3") return "";
+  if (!process.env.STORAGE_DRIVER && !process.env.AWS_ENDPOINT_URL_S3) return "";
   if (process.env.S3_PUBLIC_ORIGIN) return ` ${process.env.S3_PUBLIC_ORIGIN}`;
-  if (process.env.S3_ENDPOINT) {
+  if (endpoint) {
     try {
-      return ` ${new URL(process.env.S3_ENDPOINT).origin}`;
+      return ` ${new URL(endpoint).origin}`;
     } catch {
       return "";
     }
   }
   return " https://*.amazonaws.com";
+}
+
+/** Neon Realtime WebSocket origin (wss://…), if configured. */
+function realtimeOrigin() {
+  try {
+    return process.env.NEON_REALTIME_URL ? ` ${new URL(process.env.NEON_REALTIME_URL).origin}` : "";
+  } catch {
+    return "";
+  }
 }
 
 function contentSecurityPolicy() {
@@ -32,7 +45,7 @@ function contentSecurityPolicy() {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://lh3.googleusercontent.com",
     "font-src 'self' data:",
-    `connect-src 'self' blob:${storageOrigins()}`,
+    `connect-src 'self' blob:${storageOrigins()}${realtimeOrigin()}`,
     "worker-src 'self' blob:",
     "frame-ancestors 'none'",
     "base-uri 'self'",

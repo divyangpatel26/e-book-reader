@@ -22,6 +22,18 @@ async function cachedFetch<T>(userId: string, url: string, cacheKey: string): Pr
   }
 }
 
+/**
+ * Creates are optimistic, so the UI can edit or delete an item before its POST has
+ * reached the server. Follow-up writes for that id wait for the create first.
+ */
+const pendingCreates = new Map<string, Promise<unknown>>();
+function trackCreate(id: string, p: Promise<unknown>) {
+  const settled = p.catch(() => undefined).finally(() => pendingCreates.delete(id));
+  pendingCreates.set(id, settled);
+  return p;
+}
+const afterCreate = (id: string) => pendingCreates.get(id) ?? Promise.resolve();
+
 const queued = (r: { queued: boolean }) => {
   if (r.queued) toast.info("Saved offline — will sync when you reconnect.");
 };
@@ -41,7 +53,7 @@ export function useBookmarks(userId: string, bookId: string) {
       const id = crypto.randomUUID();
       const now = new Date().toISOString();
       set((list) => [...list, { id, bookId, pageNumber: b.pageNumber, normalizedPosition: b.normalizedPosition, title: b.title || `Page ${b.pageNumber}`, description: b.description ?? null, createdAt: now, updatedAt: now }].sort((x, y) => x.pageNumber - y.pageNumber));
-      queued(await mutate(userId, `/api/books/${bookId}/bookmarks`, "POST", { id, ...b }));
+      queued(await trackCreate(id, mutate(userId, `/api/books/${bookId}/bookmarks`, "POST", { id, ...b })) as { queued: boolean });
       return id;
     },
     onError: (e) => {
@@ -52,6 +64,7 @@ export function useBookmarks(userId: string, bookId: string) {
   const edit = useMutation({
     mutationFn: async ({ id, ...patch }: { id: string; title?: string; description?: string | null }) => {
       set((list) => list.map((b) => (b.id === id ? { ...b, ...patch, title: patch.title ?? b.title } : b)));
+      await afterCreate(id);
       queued(await mutate(userId, `/api/bookmarks/${id}`, "PATCH", patch));
     },
     onError: (e) => toast.error(errorMessage(e)),
@@ -59,6 +72,7 @@ export function useBookmarks(userId: string, bookId: string) {
   const remove = useMutation({
     mutationFn: async (id: string) => {
       set((list) => list.filter((b) => b.id !== id));
+      await afterCreate(id);
       queued(await mutate(userId, `/api/bookmarks/${id}`, "DELETE"));
     },
     onError: (e) => toast.error(errorMessage(e)),
@@ -92,7 +106,7 @@ export function useHighlights(userId: string, bookId: string) {
       const positionData = { kind: h.kind, rects: h.rects };
       const notes: Note[] = h.note ? [{ id: crypto.randomUUID(), bookId, highlightId: id, pageNumber: h.pageNumber, content: h.note, createdAt: now, updatedAt: now }] : [];
       set((list) => [...list, { id, bookId, pageNumber: h.pageNumber, highlightedText: h.highlightedText, highlightColor: h.highlightColor, positionData, createdAt: now, notes }]);
-      queued(await mutate(userId, `/api/books/${bookId}/highlights`, "POST", { id, pageNumber: h.pageNumber, highlightedText: h.highlightedText, highlightColor: h.highlightColor, positionData, note: h.note }));
+      queued(await trackCreate(id, mutate(userId, `/api/books/${bookId}/highlights`, "POST", { id, pageNumber: h.pageNumber, highlightedText: h.highlightedText, highlightColor: h.highlightColor, positionData, note: h.note })) as { queued: boolean });
       if (navigator.onLine) void qc.invalidateQueries({ queryKey: key });
       return id;
     },
@@ -104,6 +118,7 @@ export function useHighlights(userId: string, bookId: string) {
   const recolor = useMutation({
     mutationFn: async ({ id, color }: { id: string; color: HighlightColor }) => {
       set((list) => list.map((h) => (h.id === id ? { ...h, highlightColor: color } : h)));
+      await afterCreate(id);
       queued(await mutate(userId, `/api/highlights/${id}`, "PATCH", { highlightColor: color }));
     },
     onError: (e) => toast.error(errorMessage(e)),
@@ -111,6 +126,7 @@ export function useHighlights(userId: string, bookId: string) {
   const remove = useMutation({
     mutationFn: async (id: string) => {
       set((list) => list.filter((h) => h.id !== id));
+      await afterCreate(id);
       queued(await mutate(userId, `/api/highlights/${id}`, "DELETE"));
     },
     onError: (e) => toast.error(errorMessage(e)),
@@ -122,7 +138,8 @@ export function useHighlights(userId: string, bookId: string) {
       const note: Note = { id, bookId, highlightId: n.highlightId ?? null, pageNumber: n.pageNumber, content: n.content, createdAt: now, updatedAt: now };
       if (n.highlightId) set((list) => list.map((h) => (h.id === n.highlightId ? { ...h, notes: [...h.notes, note] } : h)));
       else setNotes((list) => [...list, note]);
-      queued(await mutate(userId, `/api/books/${bookId}/notes`, "POST", { id, ...n }));
+      if (n.highlightId) await afterCreate(n.highlightId);
+      queued(await trackCreate(id, mutate(userId, `/api/books/${bookId}/notes`, "POST", { id, ...n })) as { queued: boolean });
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
@@ -130,6 +147,7 @@ export function useHighlights(userId: string, bookId: string) {
     mutationFn: async ({ id, content }: { id: string; content: string }) => {
       set((list) => list.map((h) => ({ ...h, notes: h.notes.map((n) => (n.id === id ? { ...n, content } : n)) })));
       setNotes((list) => list.map((n) => (n.id === id ? { ...n, content } : n)));
+      await afterCreate(id);
       queued(await mutate(userId, `/api/notes/${id}`, "PATCH", { content }));
     },
     onError: (e) => toast.error(errorMessage(e)),
@@ -138,6 +156,7 @@ export function useHighlights(userId: string, bookId: string) {
     mutationFn: async (id: string) => {
       set((list) => list.map((h) => ({ ...h, notes: h.notes.filter((n) => n.id !== id) })));
       setNotes((list) => list.filter((n) => n.id !== id));
+      await afterCreate(id);
       queued(await mutate(userId, `/api/notes/${id}`, "DELETE"));
     },
     onError: (e) => toast.error(errorMessage(e)),

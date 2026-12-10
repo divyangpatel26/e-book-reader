@@ -100,20 +100,25 @@ To run the E2E suite against S3 storage locally: `docker compose --profile s3 up
 
 ## Deployment
 
-### Option A — Vercel + Neon + Vercel Blob (recommended)
+### Option A — Vercel + Neon (recommended)
 
-1. **Import the GitHub repo** in Vercel (framework: Next.js; build command `npm run build` — leave defaults).
-2. **Database — Neon**: in the Vercel project → *Storage* → *Create / Connect* → **Neon** (or `vercel install neon`). This injects `DATABASE_URL` (pooled, used by the app) and `DATABASE_URL_UNPOOLED` (direct, used for migrations). Migrations run automatically during each Vercel build (`scripts/vercel-migrate.mjs`).
-3. **File storage — Vercel Blob**: *Storage* → *Create* → **Blob**, access **Private**, connect it to the project (or `vercel blob create-store folio-books --access private`). Folio detects the store (`BLOB_STORE_ID`) and switches to the Blob driver automatically: browsers upload straight into the private store with path-scoped tokens (no 4.5 MB function limit), and PDFs are streamed back through the app with HTTP Range support.
-4. **Environment variables** (Project → Settings → Environment Variables):
-   * `BETTER_AUTH_SECRET` and `FILE_SIGNING_SECRET` — generate each with `openssl rand -base64 32`.
-   * `BETTER_AUTH_URL` — your production URL (e.g. `https://folio.vercel.app`). Optional: if unset, the deployment URL is used.
-   * Optional: `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (redirect URI `https://<domain>/api/auth/callback/google`), `SMTP_*` + `MAIL_FROM` for password-reset email.
-5. **Redeploy** after adding storage and variables (Deployments → ⋯ → Redeploy).
+Neon provides all three backend services, declared in `neon.ts`:
 
-The build succeeds even before the database and secrets exist (secrets are only required at runtime). Processing runs in `after()` after upload completion; the in-memory API rate limiter is per instance (add Vercel Firewall rules for strict global limits).
+| Service | Used for | Env vars (`neon env pull`) |
+|---|---|---|
+| Postgres | all app data (Prisma + node-postgres pool, `attachDatabasePool` on Vercel) | `DATABASE_URL` (pooled), `DATABASE_URL_UNPOOLED` (migrations) |
+| Object Storage | private `uploads` bucket for PDFs and covers; presigned browser uploads and Range reads | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION` |
+| Realtime | live cross-device progress: an open reader is notified instantly when another device saves | `NEON_REALTIME_URL`, `NEON_REALTIME_SECRET` |
 
-**Alternative storage**: Supabase Storage / S3 / R2 via `STORAGE_DRIVER=s3` (see Option B).
+Locally: `neon deploy` provisions everything and writes the variables to `.env`; `npx prisma migrate deploy` creates the schema.
+
+On Vercel:
+1. Import the GitHub repo (framework Next.js, default build command).
+2. Add the Neon variables above (copy from `.env`), plus `BETTER_AUTH_SECRET`, `FILE_SIGNING_SECRET` (`openssl rand -base64 32` each) and `BETTER_AUTH_URL=https://<your-domain>`. Optional: Google and SMTP variables.
+3. Add your production origin to `preview.realtime.allowedOrigins` in `neon.ts` and run `neon deploy --update-existing`.
+4. Deploy. Migrations run automatically during the Vercel build over `DATABASE_URL_UNPOOLED`.
+
+**Alternative storage**: Vercel Blob (connect a private Blob store; set `STORAGE_DRIVER=blob`), or Supabase Storage / S3 / R2 via `STORAGE_DRIVER=s3` (see Option B). Without an explicit `STORAGE_DRIVER`, Neon Object Storage is used whenever its `AWS_*` variables are present.
 
 ### Option B — Amazon S3 instead of Supabase Storage
 Same as above with `S3_ENDPOINT` unset, `S3_REGION` set, `S3_FORCE_PATH_STYLE=false`. Bucket must block public access and have CORS allowing `PUT, GET, HEAD` from your app origin and exposing `ETag, Content-Range, Accept-Ranges, Content-Length`.

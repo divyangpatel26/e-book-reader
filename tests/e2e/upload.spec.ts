@@ -73,7 +73,9 @@ test.describe("upload & library", () => {
     await page.getByLabel("Search library").fill("");
 
     await page.getByTestId("book-card").first().hover();
+    const saved = page.waitForResponse((r) => r.url().endsWith(`/api/books/${id}`) && r.request().method() === "PATCH");
     await page.getByRole("button", { name: "Add to favorites" }).first().click();
+    await saved;
     await page.goto("/favorites");
     await expect(page.getByTestId("book-card")).toHaveCount(1);
 

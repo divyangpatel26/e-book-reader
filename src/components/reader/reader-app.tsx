@@ -36,6 +36,7 @@ import { MODES, ReaderSettings } from "./reader-settings";
 import { ReaderSidebar, type Panel, type SearchState } from "./reader-sidebar";
 import { ReflowView } from "./reflow-view";
 import { useBookmarks, useHighlights } from "./use-annotations";
+import { useLiveProgress } from "./use-live-progress";
 import { useReadingSession } from "./use-reading-session";
 import { ContinuousView, PagedView, type ViewHandle } from "./views";
 
@@ -326,6 +327,41 @@ export function ReaderApp({ bookId, userId }: { bookId: string; userId: string }
   }, [zoom, mode, state.kind]);
 
   useReadingSession(userId, bookId, page, prefs.idleTimeoutSeconds, state.kind === "ready");
+
+  // Neon Realtime: hear about other devices' progress the moment it's saved.
+  const [liveStatus, setLiveStatus] = useState<string>("off");
+  useLiveProgress(
+    bookId,
+    deviceId,
+    state.kind === "ready",
+    (row) => {
+      if (row.current_page === posRef.current.page) return;
+      const server: ServerProgress = {
+        currentPage: row.current_page,
+        normalizedScrollPosition: row.normalized_scroll_position,
+        progressPercentage: 0,
+        zoomLevel: zoom,
+        readingMode: row.reading_mode,
+        textAnchor: null,
+        version: row.version,
+        lastReadAt: row.last_read_at,
+        deviceId: row.device_id,
+        completedAt: null,
+      };
+      toast.info(`You're on page ${row.current_page} on another device.`, {
+        id: "live-progress",
+        duration: 15000,
+        action: {
+          label: "Jump there",
+          onClick: () => {
+            syncRef.current?.resolveConflict("server", server);
+            viewRef.current?.goTo(row.current_page, row.normalized_scroll_position);
+          },
+        },
+      });
+    },
+    setLiveStatus,
+  );
 
   // ── Preferences ──
   const updatePrefs = useCallback(
@@ -639,6 +675,7 @@ export function ReaderApp({ bookId, userId }: { bookId: string; userId: string }
           <div className="flex items-center gap-2">
             {book.author && <p className="hidden truncate text-xs text-muted-foreground sm:block">{book.author}</p>}
             <SyncIndicator status={status} lastSyncedAt={lastSyncedAt} />
+            <span className="sr-only" data-testid="live-status" data-status={liveStatus} />
           </div>
         </div>
         <Tool label="Contents & panels" kbd="T" onClick={() => setPanel((p) => (p ? null : "contents"))} active={Boolean(panel) && panel !== "search"}>

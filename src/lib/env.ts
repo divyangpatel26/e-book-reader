@@ -65,15 +65,30 @@ if (!parsed.success) {
 }
 const base = parsed.data;
 
-/** Storage default: Vercel Blob when a Blob store is connected, otherwise the local filesystem. */
+/**
+ * Storage default: Neon Object Storage when `neon env pull` provided its AWS_* S3
+ * credentials, else Vercel Blob when a Blob store is connected, else the local filesystem.
+ */
+const neonStorage = Boolean(process.env.AWS_ENDPOINT_URL_S3 && process.env.AWS_ACCESS_KEY_ID);
 const storageDriver: "local" | "s3" | "blob" =
-  base.STORAGE_DRIVER ?? (process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN ? "blob" : "local");
+  base.STORAGE_DRIVER ?? (neonStorage ? "s3" : process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN ? "blob" : "local");
 
 if (!isBuildPhase && process.env.VERCEL && storageDriver === "local") {
   console.error("[env] STORAGE_DRIVER=local cannot persist files on Vercel. Connect a private Vercel Blob store or configure S3.");
 }
 
-export const env = { ...base, STORAGE_DRIVER: storageDriver };
+export const env = {
+  ...base,
+  STORAGE_DRIVER: storageDriver,
+  // S3 settings fall back to the AWS-standard variables Neon injects (bucket "uploads" from neon.ts).
+  S3_BUCKET: base.S3_BUCKET ?? (neonStorage ? "uploads" : undefined),
+  S3_ENDPOINT: base.S3_ENDPOINT ?? process.env.AWS_ENDPOINT_URL_S3,
+  S3_REGION: process.env.S3_REGION ?? process.env.AWS_REGION ?? base.S3_REGION,
+  S3_ACCESS_KEY_ID: base.S3_ACCESS_KEY_ID ?? process.env.AWS_ACCESS_KEY_ID,
+  S3_SECRET_ACCESS_KEY: base.S3_SECRET_ACCESS_KEY ?? process.env.AWS_SECRET_ACCESS_KEY,
+  // Neon Object Storage only supports path-style addressing.
+  S3_FORCE_PATH_STYLE: base.S3_FORCE_PATH_STYLE || (neonStorage && !base.S3_ENDPOINT),
+};
 
 /** Every origin this deployment is reachable at (for auth origin checks). */
 export const appOrigins = [
