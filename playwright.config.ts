@@ -21,8 +21,15 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1360, height: 860 } }, testIgnore: /mobile\.spec/ },
+    { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1360, height: 860 } }, testIgnore: /(mobile|registration)\.spec/ },
     { name: "mobile", use: { ...devices["Pixel 7"] }, testMatch: /mobile\.spec/ },
+    // Changes the site-wide registration mode, so it runs alone after everything else.
+    {
+      name: "registration",
+      use: { ...devices["Desktop Chrome"], viewport: { width: 1360, height: 860 } },
+      testMatch: /registration\.spec/,
+      dependencies: ["desktop", "mobile"],
+    },
   ],
   webServer: {
     command: `npx next start -p ${PORT}`,

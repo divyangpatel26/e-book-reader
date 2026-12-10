@@ -25,6 +25,8 @@ model User {
   banned        Boolean?  @default(false)
   banReason     String?   @map("ban_reason")
   banExpires    DateTime? @map("ban_expires")
+  // Registration control: false while an account awaits admin approval.
+  approved      Boolean   @default(true)
 
   sessions        Session[]
   accounts        Account[]
@@ -39,6 +41,7 @@ model User {
   goals           ReadingGoal[]
 
   @@index([role])
+  @@index([approved])
   @@map("users")
 }
 
@@ -89,6 +92,22 @@ model Verification {
 
   @@index([identifier])
   @@map("auth_verifications")
+}
+
+enum RegistrationMode {
+  OPEN // anyone can sign up
+  APPROVAL // sign-ups allowed, but an admin must approve each account before it can be used
+  CLOSED // no new sign-ups
+}
+
+// Site-wide settings managed from the admin panel (single row, id = "global").
+model AppSettings {
+  id               String           @id @default("global")
+  registrationMode RegistrationMode @default(OPEN) @map("registration_mode")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+  updatedBy        String?          @map("updated_by")
+
+  @@map("app_settings")
 }
 
 // Better Auth rate-limit counters (rateLimit.storage = "database"): shared across serverless instances.

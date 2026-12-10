@@ -141,7 +141,8 @@ This starts Postgres, Mailpit, runs migrations, and serves the app on :3000 with
 `/admin` (visible only to accounts with the `admin` role; everyone else gets a 404, and `/api/admin/*` returns 403):
 
 * **Overview**: users, sign-ups, books, storage, active readers, reading time, processing failures, 30-day charts, and live service health (database, storage, realtime, email, Google sign-in, server region).
-* **Users**: search and filter; make or remove admins; ban (with a reason and optional duration) or unban, which signs the user out immediately; sign out of all devices; "view as this user" (impersonation with a visible banner, 1 hour max); delete an account, including all of its stored files.
+* **Sign-ups** (top of the Users tab): choose **Open** (anyone can register), **Approval required** (new accounts can't sign in until an admin approves them; they get an email on approval if SMTP is set up), or **Closed** (no new accounts, email or Google). Pending accounts are listed with **Approve** / **Reject** buttons. Accounts that existed before a mode change are unaffected.
+* **Users**: search and filter (including "awaiting approval"); make or remove admins; ban (with a reason and optional duration) or unban, which signs the user out immediately; sign out of all devices; "view as this user" (impersonation with a visible banner, 1 hour max); delete an account, including all of its stored files.
 * **Books**: every upload across all users, filtered by processing status; retry failed processing; delete.
 
 Grant the first admin from your machine (uses the database in `.env`, so make sure it points at the right Neon branch):

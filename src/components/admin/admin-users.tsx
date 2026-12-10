@@ -1,6 +1,7 @@
 "use client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, LogOut, MoreHorizontal, Search, ShieldCheck, ShieldOff, Trash2, UserCheck, UserRoundCog } from "lucide-react";
+import { Ban, Check, LogOut, MoreHorizontal, Search, ShieldCheck, ShieldOff, Trash2, UserCheck, UserRoundCog, X } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useUser } from "@/components/shell/user-context";
@@ -19,6 +20,7 @@ import { authClient } from "@/lib/auth-client";
 import { api } from "@/lib/client/api";
 import { formatBytes, relativeTime } from "@/lib/client/hooks";
 import { clearLocalData } from "@/lib/client/local-db";
+import { RegistrationControl } from "./registration-control";
 
 interface AdminUser {
   id: string;
@@ -29,6 +31,7 @@ interface AdminUser {
   banned: boolean;
   banReason: string | null;
   banExpires: string | null;
+  approved: boolean;
   createdAt: string;
   providers: string[];
   books: number;
@@ -57,7 +60,8 @@ export function AdminUsers() {
   const [q, setQ] = useState("");
   const [debounced, setDebounced] = useState("");
   const [role, setRole] = useState("all");
-  const [status, setStatus] = useState("all");
+  const urlParams = useSearchParams();
+  const [status, setStatus] = useState(urlParams.get("status") ?? "all");
   const [sort, setSort] = useState("created");
   const [page, setPage] = useState(1);
   const [banTarget, setBanTarget] = useState<AdminUser | null>(null);
@@ -81,9 +85,19 @@ export function AdminUsers() {
     void qc.invalidateQueries({ queryKey: ["admin"] });
   };
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+  const approve = async (u: AdminUser) => {
+    try {
+      await api(`/api/admin/users/${u.id}/approve`, { method: "POST" });
+      toast.success(`${u.email} approved`);
+      refresh();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
 
   return (
     <div>
+      <RegistrationControl onShowPending={() => { setStatus("pending"); setPage(1); }} />
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <div className="relative min-w-[220px] flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -102,6 +116,7 @@ export function AdminUsers() {
           <SelectContent>
             <SelectItem value="all">Any status</SelectItem>
             <SelectItem value="active">Active</SelectItem>
+            <SelectItem value="pending">Awaiting approval</SelectItem>
             <SelectItem value="banned">Banned</SelectItem>
           </SelectContent>
         </Select>
@@ -154,7 +169,17 @@ export function AdminUsers() {
                     {u.role === "admin" ? <Badge className="bg-primary/12 text-primary">admin</Badge> : <span className="text-muted-foreground">reader</span>}
                   </td>
                   <td className="px-3 py-3">
-                    {u.banned ? (
+                    {!u.approved ? (
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <Badge className="bg-amber-500/15 text-amber-800 dark:text-amber-300">pending</Badge>
+                        <Button size="xs" onClick={() => approve(u)} aria-label={`Approve ${u.email}`}>
+                          <Check /> Approve
+                        </Button>
+                        <Button size="xs" variant="ghost" onClick={() => setDeleteTarget(u)} aria-label={`Reject ${u.email}`}>
+                          <X /> Reject
+                        </Button>
+                      </span>
+                    ) : u.banned ? (
                       <span title={u.banReason ?? undefined}>
                         <Badge variant="destructive">banned</Badge>
                         {u.banExpires && <span className="block text-xs text-muted-foreground">until {new Date(u.banExpires).toLocaleDateString()}</span>}
@@ -175,6 +200,11 @@ export function AdminUsers() {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-56">
+                        {!u.approved && (
+                          <DropdownMenuItem onSelect={() => approve(u)}>
+                            <Check /> Approve account
+                          </DropdownMenuItem>
+                        )}
                         {u.role === "admin" ? (
                           <DropdownMenuItem
                             disabled={isMe}
@@ -248,7 +278,7 @@ export function AdminUsers() {
       <AlertDialog open={Boolean(deleteTarget)} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {deleteTarget?.email}?</AlertDialogTitle>
+            <AlertDialogTitle>{deleteTarget && !deleteTarget.approved ? "Reject" : "Delete"} {deleteTarget?.email}?</AlertDialogTitle>
             <AlertDialogDescription>
               This permanently deletes the account and everything in it: {deleteTarget?.books} book{deleteTarget?.books === 1 ? "" : "s"} ({formatBytes(deleteTarget?.storageBytes ?? 0)} of
               files), highlights, notes, bookmarks and reading history. It can&rsquo;t be undone. Banning is reversible if you&rsquo;re unsure.
@@ -258,9 +288,9 @@ export function AdminUsers() {
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-white hover:bg-destructive/90"
-              onClick={() => deleteTarget && run("Account deleted", () => authClient.admin.removeUser({ userId: deleteTarget.id }), refresh)}
+              onClick={() => deleteTarget && run(deleteTarget.approved ? "Account deleted" : "Sign-up rejected", () => authClient.admin.removeUser({ userId: deleteTarget.id }), refresh)}
             >
-              Delete permanently
+              {deleteTarget && !deleteTarget.approved ? "Reject and delete" : "Delete permanently"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

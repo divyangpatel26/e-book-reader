@@ -118,7 +118,9 @@ export function pageAt(layout: ContinuousLayout, y: number) {
  */
 export function positionFromScroll(layout: ContinuousLayout, scrollTop: number, viewportHeight: number, lineRatio = 0.15) {
   const line = scrollTop + viewportHeight * lineRatio;
-  const i = pageAt(layout, line);
+  // Browsers round scrollTop to (sub)pixels: a position restored exactly at a page's top
+  // edge can land a fraction of a pixel above it. Treat the last 2px before a page as that page.
+  const i = pageAt(layout, line + 2);
   const offset = (line - layout.tops[i]) / layout.heights[i];
   return { page: i + 1, offset: Math.min(Math.max(offset, 0), 0.9999) };
 }

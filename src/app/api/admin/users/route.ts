@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 const query = z.object({
   q: z.string().max(200).optional(),
   role: z.enum(["all", "admin", "user"]).default("all"),
-  status: z.enum(["all", "active", "banned"]).default("all"),
+  status: z.enum(["all", "active", "banned", "pending"]).default("all"),
   sort: z.enum(["created", "name", "email", "books", "lastActive"]).default("created"),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
@@ -24,6 +24,7 @@ export const GET = route(
     if (q.role === "admin") and.push({ role: "admin" });
     if (q.role === "user") and.push({ OR: [{ role: null }, { role: { not: "admin" } }] });
     if (q.status === "banned") and.push({ banned: true });
+    if (q.status === "pending") and.push({ approved: false });
     if (q.status === "active") and.push({ OR: [{ banned: null }, { banned: false }] });
     const where: Prisma.UserWhereInput = and.length ? { AND: and } : {};
 
@@ -46,6 +47,7 @@ export const GET = route(
           banned: true,
           banReason: true,
           banExpires: true,
+          approved: true,
           createdAt: true,
           accounts: { select: { providerId: true } },
           _count: { select: { books: true, highlights: true, readingSessions: true } },

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { getServerSession } from "@/lib/server/session";
+import { getRegistrationMode } from "@/lib/server/settings";
 
 const features = [
   { icon: BookOpenText, title: "A real reading room", body: "Single, double-page, scrolling and page-turn modes with themes from warm paper to high contrast — your PDF, faithfully rendered." },
@@ -14,7 +15,8 @@ const features = [
 ];
 
 export default async function Landing() {
-  const session = await getServerSession();
+  const [session, mode] = await Promise.all([getServerSession(), getRegistrationMode()]);
+  const signupsOpen = mode !== "CLOSED";
   return (
     <div className="min-h-dvh">
       <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
@@ -31,9 +33,11 @@ export default async function Landing() {
               <Button asChild variant="ghost">
                 <Link href="/login">Sign in</Link>
               </Button>
-              <Button asChild>
-                <Link href="/register">Create account</Link>
-              </Button>
+              {signupsOpen && (
+                <Button asChild>
+                  <Link href="/register">Create account</Link>
+                </Button>
+              )}
             </>
           )}
         </nav>
@@ -52,7 +56,7 @@ export default async function Landing() {
             </p>
             <div className="mt-9 flex flex-wrap gap-3">
               <Button asChild size="lg" className="h-12 px-6 text-base">
-                <Link href={session ? "/dashboard" : "/register"}>
+                <Link href={session ? "/dashboard" : signupsOpen ? "/register" : "/login"}>
                   Start reading <ArrowRight />
                 </Link>
               </Button>

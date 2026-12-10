@@ -14,6 +14,7 @@ interface Overview {
     admins: number;
     banned: number;
     newUsers7: number;
+    pendingApprovals: number;
     books: number;
     storageBytes: number;
     pages: number;
@@ -99,7 +100,9 @@ export function AdminOverview() {
   const t = data.totals;
   const tiles = [
     { icon: Users, label: "Users", value: t.users, sub: `${t.admins} admin · ${t.banned} banned`, href: "/admin/users" },
-    { icon: UserPlus, label: "New this week", value: t.newUsers7, sub: "sign-ups, last 7 days", href: "/admin/users" },
+    t.pendingApprovals > 0
+      ? { icon: UserPlus, label: "Awaiting approval", value: t.pendingApprovals, sub: `${t.newUsers7} sign-ups in the last 7 days`, href: "/admin/users?status=pending" }
+      : { icon: UserPlus, label: "New this week", value: t.newUsers7, sub: "sign-ups, last 7 days", href: "/admin/users" },
     { icon: BookOpen, label: "Books", value: t.books, sub: `${t.pages.toLocaleString()} pages`, href: "/admin/books" },
     { icon: HardDrive, label: "Storage used", value: formatBytes(t.storageBytes), sub: "original PDFs", href: "/admin/books" },
     { icon: Users, label: "Active readers", value: t.activeReaders7, sub: "read in the last 7 days" },

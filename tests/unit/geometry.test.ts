@@ -52,6 +52,16 @@ describe("continuous layout + position", () => {
   });
 });
 
+describe("page-edge rounding", () => {
+  it("a position at the very top of a page survives sub-pixel scroll rounding", () => {
+    const l = buildContinuousLayout(Array.from({ length: 50 }, () => [612, 792] as [number, number]), 1.37, 0, 16);
+    const st = scrollForPosition(l, 33, 0, 777);
+    for (const rounded of [st, Math.floor(st), st - 0.6, Math.ceil(st)]) {
+      expect(positionFromScroll(l, rounded, 777).page).toBe(33);
+    }
+  });
+});
+
 describe("fitScale", () => {
   it("fits width and page", () => {
     const sizes: [number, number][] = [[600, 800]];

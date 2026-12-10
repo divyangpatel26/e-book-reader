@@ -122,17 +122,51 @@ export function LoginForm({ googleEnabled }: { googleEnabled: boolean }) {
   );
 }
 
-export function RegisterForm({ googleEnabled }: { googleEnabled: boolean }) {
+export function RegisterForm({ googleEnabled, mode = "OPEN" }: { googleEnabled: boolean; mode?: "OPEN" | "APPROVAL" | "CLOSED" }) {
   const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState(false);
+
+  if (mode === "CLOSED") {
+    return (
+      <div data-testid="registration-closed">
+        <h1 className="font-serif text-4xl font-medium tracking-tight">Sign-ups are closed</h1>
+        <p className="mt-3 text-muted-foreground">New accounts aren&rsquo;t being accepted right now. If you need access, contact the site administrator.</p>
+        <p className="mt-8 text-sm text-muted-foreground">
+          Already have an account?{" "}
+          <Link href="/login" className="font-medium text-primary underline-offset-4 hover:underline">
+            Sign in
+          </Link>
+        </p>
+      </div>
+    );
+  }
+
+  if (pending) {
+    return (
+      <div role="status" data-testid="registration-pending">
+        <h1 className="font-serif text-4xl font-medium tracking-tight">Almost there</h1>
+        <p className="mt-3 text-muted-foreground">
+          Your account has been created and is waiting for an administrator to approve it. You&rsquo;ll be able to sign in once it&rsquo;s approved
+          {" "}(we&rsquo;ll email you if email is set up).
+        </p>
+        <Button asChild variant="outline" className="mt-8">
+          <Link href="/login">Go to sign in</Link>
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div>
       <h1 className="font-serif text-4xl font-medium tracking-tight">Create your library</h1>
       <p className="mt-2 text-muted-foreground">Free, private, and yours.</p>
+      {mode === "APPROVAL" && (
+        <p className="mt-4 rounded-md bg-amber-500/12 px-3 py-2 text-sm">New accounts are reviewed by an administrator before they can be used.</p>
+      )}
       <div className="mt-8">
         {googleEnabled && (
           <>
@@ -155,6 +189,7 @@ export function RegisterForm({ googleEnabled }: { googleEnabled: boolean }) {
               password,
             });
             setBusy(false);
+            if (error?.code === "ACCOUNT_PENDING_APPROVAL") return setPending(true);
             if (error) return setError(error.message ?? "Could not create the account");
             router.replace(next);
             router.refresh();

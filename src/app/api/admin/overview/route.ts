@@ -16,8 +16,9 @@ export const GET = route(
     await db.$queryRaw`SELECT 1`;
     const dbLatencyMs = Math.round(performance.now() - t0);
 
-    const [users, admins, banned, newUsers7, books, byStatus, storageAgg, pages, readers7, reading30, signups, activity, recentUsers, failedBooks] =
+    const [pendingApprovals, users, admins, banned, newUsers7, books, byStatus, storageAgg, pages, readers7, reading30, signups, activity, recentUsers, failedBooks] =
       await Promise.all([
+        db.user.count({ where: { approved: false } }),
         db.user.count(),
         db.user.count({ where: { role: "admin" } }),
         db.user.count({ where: { banned: true } }),
@@ -68,6 +69,7 @@ export const GET = route(
         admins,
         banned,
         newUsers7,
+        pendingApprovals,
         books,
         storageBytes: storageAgg._sum.fileSize ?? 0,
         pages: storageAgg._sum.totalPages ?? 0,

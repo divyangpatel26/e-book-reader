@@ -2,10 +2,12 @@ import "server-only";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
+import { APIError } from "better-auth/api";
 import { admin } from "better-auth/plugins/admin";
 import { db } from "./db";
 import { appOrigins, env, googleEnabled } from "./env";
 import { sendMail } from "./mail";
+import { getRegistrationMode, REGISTRATION_MESSAGES } from "./server/settings";
 import { deleteUserFiles } from "./storage/cleanup";
 
 const onVercel = Boolean(process.env.VERCEL);
@@ -62,9 +64,33 @@ export const auth = betterAuth({
   },
   user: {
     deleteUser: { enabled: true },
+    additionalFields: {
+      // false while awaiting admin approval (registration mode APPROVAL); never client-settable
+      approved: { type: "boolean", required: false, defaultValue: true, input: false },
+    },
   },
   databaseHooks: {
+    session: {
+      create: {
+        // Accounts awaiting approval can't get a session (covers email and Google sign-in).
+        // Admin impersonation is allowed so admins can inspect a pending account.
+        before: async (session, ctx) => {
+          if (ctx?.path?.startsWith("/admin/")) return;
+          const user = await db.user.findUnique({ where: { id: session.userId }, select: { approved: true } });
+          if (user && !user.approved) throw new APIError("FORBIDDEN", { message: REGISTRATION_MESSAGES.pending, code: "ACCOUNT_PENDING_APPROVAL" });
+        },
+      },
+    },
     user: {
+      create: {
+        // Registration control. Accounts created by an admin are always allowed and approved.
+        before: async (user, ctx) => {
+          if (ctx?.path?.startsWith("/admin/")) return { data: { ...user, approved: true } };
+          const mode = await getRegistrationMode();
+          if (mode === "CLOSED") throw new APIError("FORBIDDEN", { message: REGISTRATION_MESSAGES.closed, code: "REGISTRATION_CLOSED" });
+          return { data: { ...user, approved: mode !== "APPROVAL" } };
+        },
+      },
       delete: {
         // Runs for self-deletion and admin removal alike: remove the user's stored PDFs/covers.
         after: async (user) => {
